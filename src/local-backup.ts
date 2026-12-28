@@ -39,10 +39,11 @@ export async function exportLocalBackup(database:DefterDB=db):Promise<File> {
   const snapshot=await database.transaction('r',database.tables,async()=>{
     const data={} as Tables;
     for(const name of tables) data[name]=await database.table(name).toArray();
+    data.metadata=data.metadata.filter(row=>!(row as {key:string}).key.startsWith('history:'));
     return {tables:data,files:await database.attachments.filter(a=>!a.deletedAt).toArray()};
   });
   const files:ArchivedAttachment[]=[];
-  for(const a of snapshot.files){if(!a.blob)throw Error('Ekler henüz indirilmedi. Eşitlemeyi tamamlayıp yedeği tekrar al.');const bytes=new Uint8Array(await a.blob.arrayBuffer());let binary='';for(let i=0;i<bytes.length;i+=8192)binary+=String.fromCharCode(...bytes.subarray(i,i+8192));files.push({id:a.id,noteId:a.noteId,name:a.name,mime:a.mime,size:a.size,sha256:a.sha256,data:btoa(binary)});}
+  for(const a of snapshot.files){if(!a.blob)throw Error('Ekler henüz indirilmedi. Ekleri kontrol edip tekrar dene.');const bytes=new Uint8Array(await a.blob.arrayBuffer());let binary='';for(let i=0;i<bytes.length;i+=8192)binary+=String.fromCharCode(...bytes.subarray(i,i+8192));files.push({id:a.id,noteId:a.noteId,name:a.name,mime:a.mime,size:a.size,sha256:a.sha256,data:btoa(binary)});}
   const serialized=JSON.stringify(snapshot.tables);
   const containsLists=serialized.includes('"bulletList"')||serialized.includes('"orderedList"');
   const data:BackupData={format:'defter-local-backup',version:serialized.includes('"sectionStart":true')?12:files.some(a=>isOffice(a.mime))?11:/"snoozedUntil":\d/.test(serialized)?10:/"repeat":"(daily|weekly)"/.test(serialized)?9:serialized.includes('"attachment"')?8:serialized.includes('"taskId"')?7:containsLists?6:files.length?5:4,schemaVersion:files.length?6:5,...(files.length?{attachments:files}:{}),
@@ -96,10 +97,10 @@ export async function importLocalCopies(candidates:Candidate[],database:DefterDB
     const pending:{note:NoteContent;key:string;id:string;fileIds:Map<string,string>}[]=[];
     for(const {note,key,files,blobs} of prepared){
       const existing=await database.metadata.get('recovery-import:'+key);
-      if(existing){if(!ids.has(note.id))ids.set(note.id,existing.value);if((note.kind==='folder'||note.kind==='group'))folderIds.set(note.id,existing.value);skipped++;continue;}
+      if(existing && await database.notes.get(existing.value)){if(!ids.has(note.id))ids.set(note.id,existing.value);if((note.kind==='folder'||note.kind==='group'))folderIds.set(note.id,existing.value);skipped++;continue;}
       const copy=await createNote(database,(note.kind==='folder'||note.kind==='group')?{kind:note.kind,title:note.title}:{});
       const fileIds=new Map<string,string>();
-      for(let i=0;i<files.length;i++){const a=files[i];fileBytes+=a.size;if(fileBytes>TOTAL_LIMIT)throw Error('Ekler toplam 250 MB sınırını aşıyor. Hiçbir kopya eklenmedi.');const fileId=crypto.randomUUID();if(a.id)fileIds.set(a.id,fileId);await database.attachments.add({id:fileId,noteId:copy.id,name:a.name,mime:a.mime,size:a.size,sha256:a.sha256,blob:blobs[i],deletedAt:null,pending:true});}
+      for(let i=0;i<files.length;i++){const a=files[i];fileBytes+=a.size;if(fileBytes>TOTAL_LIMIT)throw Error('Ekler toplam 250 MB sınırını aşıyor. Hiçbir kopya eklenmedi.');const fileId=crypto.randomUUID();if(a.id)fileIds.set(a.id,fileId);await database.attachments.add({id:fileId,noteId:copy.id,name:a.name,mime:a.mime,size:a.size,sha256:a.sha256,blob:blobs[i],deletedAt:null,pending:false});}
       if(!ids.has(note.id))ids.set(note.id,copy.id);
       if((note.kind==='folder'||note.kind==='group'))folderIds.set(note.id,copy.id);
       await database.metadata.put({key:'recovery-import:'+key,value:copy.id});

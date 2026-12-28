@@ -1,31 +1,21 @@
 # Defter
 
-Defter, bağlantı kesildiğinde de yazmaya devam edebildiğiniz kişisel bir not uygulaması. Değişiklikler önce tarayıcıya kaydedilir. Bağlantı geldiğinde diğer cihazlara aktarılır. Önceki sürümleri inceleyebilir ve bir cihazdaki notları yedekleyebilirsiniz.
+Windows için not defteri. Notlarını klasörlere ayır, metnin arasına görev ve dosya ekle, uzun bölümleri katla ve önceki sürümlere dön.
 
-[English](README.md) · [Kurulum ayrıntıları](docs/setup.md) · [Eşitleme ve kurtarma](docs/architecture.md)
+[Windows x64 indir](https://github.com/dogukanydrm/defter/releases/latest) · [English](README.md) · [Sürüm geçmişi](CHANGELOG.md)
 
-![Örnek İstanbul rotasının masaüstü görünümü](docs/desktop.png)
+![Örnek gezi defteri](docs/desktop.png)
 
-## Windows üzerinde deneyin
+Uygulama Türkçedir. Ekran görüntülerindeki metinler tanıtım için İngilizceye çevrilmiştir.
 
-Node 24.22.1 veya daha yeni bir 24.x sürümü, npm ve Python 3.12 gerekir. Projenin ana klasöründe PowerShell açın.
+## Başlarken
 
-~~~powershell
-npm ci
-npm run build
-py -3.12 -m venv backend/.venv
-backend/.venv/Scripts/python.exe -m pip install -r backend/requirements.lock.txt
-backend/.venv/Scripts/python.exe backend/demo.py
-~~~
+ZIP dosyasının tamamını bir klasöre çıkar ve **Defter.exe** dosyasını çalıştır. Dosyaları bir arada tut. Paket .NET çalışma zamanını içerir ve Microsoft Edge WebView2 Runtime gerektirir. Uygulama dijital olarak imzalanmamıştır.
 
-Terminalde görünen yerel adresi yeni bir gizli tarayıcı penceresinde açın. **Giriş yap** düğmesine basın. Terminaldeki kullanıcı adı ve geçici parolayla oturum açın. İlk eşitlemenin tamamlanmasını bekleyin.
+**Yeni not** ile yazmaya başla. **Geçmiş** son 30 kayda kadar önceki sürümleri gösterir. Seçtiğin sürüm ayrı bir kopya olarak açılır.
 
-**A day in Istanbul** notunu açın. Bir bölüm başlığını katlayın. Tarayıcıyı çevrimdışı duruma getirip notu düzenleyin. Yeniden bağlandığınızda başka bir tarayıcı profilinde aynı adrese gidin ve aynı hesapla notu kontrol edin. **Geçmiş** ile değişiklikleri inceleyin.
+## Yedekleme
 
-Ctrl+C ile demoyu kapatın. Geçici SQLite veritabanı normal kapanışta kaldırılır. Tarayıcıdaki veriler ayrı tutulur. Tüm gizli pencereleri kapatın ve demoda yalnızca örnek veri kullanın.
+**Yedekle ve geri yükle → Yedeği hazırla → Dosyayı indir** yolunu izle. JSON dosyası şifresizdir. Notları, klasörleri ve ekleri taşır. Önceki sürümler ve görünüm ayarları uygulamada kalır.
 
-## Mobil görünüm
-
-<img src="docs/mobile.png" alt="Telefonda örnek gezi notu ve biçimlendirme araçları" width="320">
-
-Bu sürümde canlı sunucu erişimi, dış bildirim servisi veya Office dönüştürme hizmeti yapılandırılmamıştır. Kalıcı kullanımda PostgreSQL ve ayrı yedekleme planı önerilir.
+Aynı panelden yedek dosyanı seç, önizlemeyi kontrol et, **Tümünü seç** düğmesine bas, kopyalama onayını işaretle ve **Seçilenleri kopyala** düğmesine bas. Mevcut notlar korunur. Aynı dosyadan daha önce alınmış kopyalar atlanır. Windows profilini kaldırmadan önce yedek alıp geri yüklemeyi dene.

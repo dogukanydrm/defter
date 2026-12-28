@@ -8,4 +8,4 @@ export default defineConfig({ plugins: [react()],
   build:{rollupOptions:{output:{onlyExplicitManualChunks:true,manualChunks(id){if(id.includes('/node_modules/')&&(/\/@tiptap\//.test(id)||/\/prosemirror-/.test(id)))return 'editor-vendor';}}}},
   // Prebundle lazy editor dependencies so opening the first note never triggers a dev reload.
   optimizeDeps:{include:['@tiptap/react','@tiptap/starter-kit','@tiptap/extension-text-style','@tiptap/extension-highlight','@tiptap/extension-list','@tiptap/pm/state','@tiptap/pm/history','@tiptap/pm/view']},
-  server:{proxy:{'/api':'http://127.0.0.1:8000','/health':'http://127.0.0.1:8000'}} });
+ });

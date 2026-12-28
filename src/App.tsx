@@ -4,14 +4,14 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { ArrowLeft, BookOpen, Check, ChevronRight, Hash, Inbox, Menu, Pin, Plus, Search, ListTodo, Trash2, Undo2, X, Feather, Maximize2, Minimize2 } from 'lucide-react';
 import { createNote, db, patchNote, isFolder, isNote, effectiveFolder, type Note } from './db';
 const RichEditor=lazy(()=>import('./RichEditor'));
-import SyncPanel from './SyncPanel';
+import {eraseNote} from './desktop-history';
 import BackupPanel from './BackupPanel';
 import FolderPanel from './FolderPanel';
 import {folderTree} from './folder-tree';
 import NoteTitle from './NoteTitle';
 import AppearancePanel from './AppearancePanel';
 import {readSidebar,saveSidebar,sidebarKey,type SidebarSections} from './sidebar-preferences';
-import { dismissConflict, recoverConflict, permanentlyDelete } from './sync';
+import { dismissConflict, recoverConflict } from './recovery';
 import { noteIssue } from './note-limits';
 import {foldSearch,SearchHighlight,searchSnippet} from './search';
 import TagEntry from './TagEntry';
@@ -104,7 +104,7 @@ export default function App() {
   }
   async function openLinked(id:string,back=false){
     if(!await leave.current())return;
-    const target=await db.notes.get(id);if(!target||!isNote(target)||target.deletedAt||target.purgedAt){setError('Bağlantının hedefi bu cihazda yok veya silinmiş. Eşitlemeyi bekleyip tekrar deneyebilirsin.');return;}
+    const target=await db.notes.get(id);if(!target||!isNote(target)||target.deletedAt||target.purgedAt){setError('Bağlantının hedefi bu cihazda yok veya silinmiş.');return;}
     setBulkMode(false);setChecked(new Set());setError('');setTaskTarget(null);setLinkHistory(h=>back?h.slice(0,-1):selected?[...h,selected]:h);setSelected(id);if(focused)setFocusNoteId(id);
   }
   async function navigate(next: View) { if (!await leave.current()) return; setBulkMode(false);setChecked(new Set());setView(next);setLinkHistory([]);setTaskTarget(null);setFolderFilter('');setTagFilter('');setShowFilters(false); setSelected(null); setMenu(false); }
@@ -130,7 +130,7 @@ export default function App() {
       </nav>
       <FolderPanel canDrop={()=>dragging.current.length>0&&!bulkLock.current} onDropNotes={folderId=>{const ids=[...dragging.current];dragging.current=[];void runBulk(ids,{folderId});}} groups={groups} folders={folders} notes={active} view={view} navigate={next=>void navigate(next)} beforeOpen={()=>leave.current()}/>{sections.tags&&<><div className="section-label">ETİKETLER <Hash size={13}/></div>
       <div className="tag-nav">{tags.length ? tags.map(tag => <button key={tag} onClick={() => navigate(`tag:${tag}`)} className={`nav-item ${view === `tag:${tag}` ? 'active' : ''}`}><Hash size={16}/>{tag}<span>{active.filter(n=>n.tags.includes(tag)).length}</span></button>) : <p className="tag-hint">Bir nota etiket eklediğinde<br/>burada görünür.</p>}</div></>}
-      <div className="sidebar-bottom"><AppearancePanel sections={sections} onSectionsChange={changeSections}/><SyncPanel/><BackupPanel beforeOpen={()=>leave.current()}/><button className={`nav-item ${view === 'trash' ? 'active' : ''}`} onClick={()=>navigate('trash')}><Trash2 size={17}/>Çöp kutusu<span>{(notes??[]).filter(n=>n.deletedAt).length || ''}</span></button></div>
+      <div className="sidebar-bottom"><AppearancePanel sections={sections} onSectionsChange={changeSections}/><BackupPanel beforeOpen={()=>leave.current()}/><button className={`nav-item ${view === 'trash' ? 'active' : ''}`} onClick={()=>navigate('trash')}><Trash2 size={17}/>Çöp kutusu<span>{(notes??[]).filter(n=>n.deletedAt).length || ''}</span></button></div>
     </aside>
     <section className="note-list" aria-label="Not listesi">
       <header className="list-header"><div><button className="mobile icon" aria-label="Menüyü aç" onClick={()=>setMenu(true)}><Menu size={21}/></button><h1>{heading}</h1><span className="count">{view==='tasks'?tasks.filter(t=>!t.checked).length:filtered.length}</span><button className="icon quick-open" aria-label="Hızlı not geçişi" title="Nota geç (Ctrl+K / ⌘K)" onClick={openQuick}><Search size={18}/></button></div>{(view==='tasks'||view==='inbox'||view==='trash')&&<p>{view==='tasks'?'Notlarından toplanan yapılacaklar.':view==='inbox'?'Daha sonra düzenleyeceklerin.':'Silinen notlarını geri alabilirsin.'}</p>}</header>
@@ -185,10 +185,10 @@ function Editor({sections,historyCopy,openQuick,note, back, leave, folders,group
   const words = draft.body.trim() ? draft.body.trim().split(/\s+/).length : 0;
   const syncIssue = noteIssue(draft) ?? note.syncError;
   return <>
-    {syncIssue && <div className="error" role="alert">{syncIssue} İçerik bu cihazda korunuyor; bu not henüz eşitlenmedi. Diğer notlar eşitlenmeye devam eder.</div>}
+    {syncIssue && <div className="error" role="alert">{syncIssue}</div>}
     <header className="editor-toolbar"><div className="save-status" role="status"><button className="mobile icon" aria-label="Not listesine dön" onClick={back}><ArrowLeft size={20}/></button>{failed ? 'Kaydedilemedi' : pending ? 'Kaydediliyor…' : <span className="saved-indicator" title="Bu cihaza kaydedildi" tabIndex={0}><Check size={15} aria-hidden="true"/><span className="status-visually-hidden">Bu cihaza kaydedildi</span></span>}</div><div className="editor-actions"><button className="icon quick-open" aria-label="Hızlı not geçişi" title="Nota geç (Ctrl+K / ⌘K)" onMouseDown={e=>e.preventDefault()} onClick={openQuick}><Search size={18}/></button>{previousLink&&<button className="icon" aria-label="Önceki nota dön" onClick={previousLink}><ArrowLeft size={18}/></button>}<button className="icon focus-toggle" aria-label={focused?'Odak modundan çık':'Odak modunu aç'} title={focused?'Odak modundan çık (Esc)':'Odak modu'} aria-pressed={focused} onMouseDown={e=>e.preventDefault()} onClick={toggleFocus}>{focused?<Minimize2 size={18}/>:<Maximize2 size={18}/>}</button>{draft.deletedAt ? <><button className="tool-button" onClick={()=>save({deletedAt:null})}><Undo2 size={17}/> Geri al</button><button className="tool-button" onClick={()=>setConfirmPurge(true)}>Kalıcı olarak sil</button></> : <><button className={`icon ${draft.pinned?'is-on':''}`} aria-label={draft.pinned?'Sabitlemeyi kaldır':'Notu sabitle'} title={draft.pinned?'Sabitlemeyi kaldır':'Notu sabitle'} onClick={()=>save({pinned:!draft.pinned})}><Pin size={18}/></button>{sections.inbox&&<button className={`icon ${draft.inbox?'is-on':''}`} aria-label={draft.inbox?'Gelen kutusundan çıkar':'Gelen kutusuna taşı'} title={draft.inbox?'Gelen kutusundan çıkar':'Gelen kutusuna taşı'} onClick={()=>save({inbox:!draft.inbox})}><Inbox size={18}/></button>}<span className="separator"/><button className="icon" aria-label="Notu sil" title="Notu sil" onClick={()=>setConfirmDelete(true)}><Trash2 size={18}/></button></>}</div></header>
     {note.syncState === 'conflict' && <div className="error">Başka cihazdaki sürüm korundu. Senin değişikliğinin kopyası saklandı.<button onClick={()=>void recoverConflict(note.id)}>Kopyayı yeni not olarak kurtar</button><button onClick={()=>void dismissConflict(note.id)}>Anladım</button></div>}{failed && <div className="error" role="alert">Değişiklikler kaydedilemedi. Bu nottan ayrılmadan tekrar dene.<button onClick={()=>save(dirty.current)}>Tekrar dene</button></div>}
-    {confirmPurge&&<div className="delete-confirm" role="alert"><p>Bu not ve uygulamadaki geçmiş kopyaları kalıcı olarak silinsin mi? Geri alınamaz. Diğer cihazlara bağlandıklarında uygulanır; önceki yedekler saklama süresince kalabilir. İnternet ve giriş gereklidir.</p><button disabled={purging} onClick={async()=>{setPurging(true);setPurgeError('');try{await serial.current;if(failure.current)throw new Error('Önce kayıt hatasını düzelt.');const config=JSON.parse(localStorage.getItem('defter-session-config')??'null');if(!config)throw new Error('Kalıcı silmek için önce giriş yap.');await permanentlyDelete(note.id,config);back();}catch(e){setPurgeError(e instanceof Error?e.message:'Silinemedi.');}finally{setPurging(false);}}}>Evet, kalıcı olarak sil</button><button disabled={purging} onClick={()=>setConfirmPurge(false)}>Vazgeç</button>{purgeError&&<p>{purgeError}</p>}</div>}
+    {confirmPurge&&<div className="delete-confirm" role="alert"><p>Bu not ve uygulamadaki geçmiş kopyaları kalıcı olarak silinsin mi? Geri alınamaz. Daha önce alınan yedekler değişmez.</p><button disabled={purging} onClick={async()=>{setPurging(true);setPurgeError('');try{await serial.current;if(failure.current)throw new Error('Önce kayıt hatasını düzelt.');await eraseNote(note.id);back();}catch(e){setPurgeError(e instanceof Error?e.message:'Silinemedi.');}finally{setPurging(false);}}}>Evet, kalıcı olarak sil</button><button disabled={purging} onClick={()=>setConfirmPurge(false)}>Vazgeç</button>{purgeError&&<p>{purgeError}</p>}</div>}
     {confirmDelete && <div className="delete-confirm" role="alert">Not çöp kutusuna taşınsın mı?<button onClick={()=>{save({deletedAt:Date.now()});setConfirmDelete(false);}}>Çöp kutusuna taşı</button><button onClick={()=>setConfirmDelete(false)}>Vazgeç</button></div>}
     <div className="paper">
       <div className="note-heading">

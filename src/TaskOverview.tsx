@@ -4,7 +4,7 @@ import {foldSearch,SearchHighlight} from './search';
 import {setTaskChecked,type TaskEntry} from './tasks';
 import TaskSchedule,{localDate} from './TaskSchedule';
 import TaskCalendar from './TaskCalendar';
-import PushSettings from './PushSettings';
+
 import {taskSchedule} from './tasks';
 import './schedules.css';
 import type {Note} from './db';
@@ -36,6 +36,6 @@ export default function TaskOverview({tasks,loading,beforeChange,openNote}:{task
         </div>)}
       </section>;
     })}</div>
-    <PushSettings/><p className="task-footnote">Görevler kendi notlarında saklanır.</p>
+    <p className="task-footnote">Görevler kendi notlarında saklanır.</p>
   </div>;
 }

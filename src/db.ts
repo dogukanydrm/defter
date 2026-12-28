@@ -91,9 +91,9 @@ export async function createNote(database = db, initial: {kind?:'folder'|'group'
     const now = Date.now();
     const note: Note = { id: crypto.randomUUID(), title: '', body: '', tags: [], pinned: false,
       inbox: true, deletedAt: null, createdAt: now, updatedAt: now, localRevision: 1,
-      serverVersion: 0, updatedBy: await deviceId(database), syncState: 'pending',logicalTime:1, ...initial };
+      serverVersion: 0, updatedBy: await deviceId(database), syncState: 'synced',logicalTime:1, ...initial };
     await database.notes.add(note);
-    await database.outbox.put(entryOf(note));
+
     return note;
   });
 }
@@ -111,11 +111,14 @@ export async function patchNote(id: string, patch: NotePatch, database = db) {
     const note: Note = { ...previous, ...allowed, updatedAt: Math.max(Date.now(), previous.updatedAt + 1),
       localRevision: previous.localRevision + 1, updatedBy: await deviceId(database),
       logicalTime:(previous.logicalTime ?? previous.serverVersion)+1,
-      syncState: 'pending', syncError: undefined };
+      syncState: 'synced', syncError: undefined };
     await database.notes.put(note);
-    const queued = await database.outbox.get(id);
-    const restore = (previous.deletedAt !== null && allowed.deletedAt === null) || queued?.restore || false;
-    await database.outbox.put({ ...entryOf(note), restore });
+    if(isNote(previous) && (previous.body || previous.title || previous.richText)){
+      const prefix='history:'+id+':';
+      await database.metadata.put({key:prefix+String(previous.localRevision).padStart(12,'0'),value:JSON.stringify(previous)});
+      const keys=await database.metadata.where('key').startsWith(prefix).primaryKeys();
+      if(keys.length>30)await database.metadata.bulkDelete(keys.slice(0,-30));
+    }
     return note;
   });
 }

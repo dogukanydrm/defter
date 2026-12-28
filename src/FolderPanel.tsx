@@ -2,7 +2,7 @@ import {useEffect,useRef,useState} from 'react';
 import {Folder,Plus,X,Pin,ChevronRight,ChevronDown,Layers} from 'lucide-react';
 import {patchNote,type Note} from './db';
 import {folderTree,saveFolder,saveGroup,liveContainer,sortFolders} from './folder-tree';
-import {dismissConflict} from './sync';
+import {dismissConflict} from './recovery';
 import {readWorkspace,saveWorkspace} from './workspace-state';
 export default function FolderPanel({canDrop,onDropNotes,folders,groups,notes,view,navigate,beforeOpen}:{canDrop:()=>boolean;onDropNotes:(folderId:string)=>void;folders:Note[];groups:Note[];notes:Note[];view:string;navigate:(view:'all'|`folder:${string}`)=>void;beforeOpen:()=>Promise<boolean>}) {
   const [dropTarget,setDropTarget]=useState<string|null>(null);

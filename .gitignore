@@ -1,3 +1,7 @@
+desktop/bin/
+desktop/obj/
+*.user
+build/
 node_modules/
 dist/
 test-results/
