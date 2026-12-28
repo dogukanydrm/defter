@@ -1,0 +1,24 @@
+import type {TaskRepeat} from './task-repeat';
+import {useEffect,useRef,useState} from 'react';
+import {CalendarDays} from 'lucide-react';
+import {scheduleTask,taskSchedule,snoozeTask,snoozeTime,type SnoozeChoice,type TaskEntry} from './tasks';
+export function localDate(value:number){const d=new Date(value);return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;}
+function localTime(value:number){const d=new Date(value);return `${localDate(value)}T${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`;}
+export default function TaskSchedule({task,beforeChange}:{task:TaskEntry;beforeChange:()=>Promise<boolean>}){
+ const {dueAt,remindAt,repeat,snoozedUntil}=taskSchedule(task),dialog=useRef<HTMLDialogElement>(null);
+ const [recurrence,setRecurrence]=useState<TaskRepeat>(null);
+ const [date,setDate]=useState(''),[offset,setOffset]=useState('none'),[error,setError]=useState(''),[busy,setBusy]=useState(false);
+ useEffect(()=>()=>dialog.current?.close(),[]);
+ function open(){setRecurrence(repeat);setDate(dueAt?localTime(dueAt):'');setOffset(remindAt!=null&&dueAt!=null?String((dueAt-remindAt)/60000):'none');setError('');dialog.current?.showModal();}
+ async function save(clear=false){setBusy(true);setError('');try{
+  const due=clear?null:new Date(date).getTime();if(!clear&&(!date||!Number.isFinite(due)))throw Error('Geçerli bir tarih ve saat seç.');
+  if(!await beforeChange())throw Error('Önce açık notun kayıt hatasını düzelt.');
+  await scheduleTask(task,due,clear||offset==='none'?null:due!-Number(offset)*60000,undefined,clear?null:recurrence);dialog.current?.close();
+ }catch(e){setError(e instanceof Error?e.message:'Plan kaydedilemedi.');}finally{setBusy(false);}}
+ async function snooze(choice:SnoozeChoice){setBusy(true);setError('');try{
+  if(!await beforeChange())throw Error('Önce açık notun kayıt hatasını düzelt.');
+  await snoozeTask(task,snoozeTime(choice));dialog.current?.close();
+ }catch(e){setError(e instanceof Error?e.message:'Hatırlatma ertelenemedi.');}finally{setBusy(false);}}
+ const unchanged=date===(dueAt?localTime(dueAt):'')&&offset===(remindAt!=null&&dueAt!=null?String((dueAt-remindAt)/60000):'none')&&recurrence===repeat;
+ return <><button className="task-schedule-button" aria-label={`${task.text} görevini planla`} onClick={open}><CalendarDays size={16}/>{dueAt?new Date(dueAt).toLocaleString('tr-TR',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}):'Planla'}{remindAt!=null&&(snoozedUntil?' · Ertelendi':' · Hatırlatma')}{repeat==='daily'?' · Günlük':repeat==='weekly'?' · Haftalık':''}</button><dialog ref={dialog} className="schedule-dialog" aria-label="Görevi planla"><h2>Görevi planla</h2><p>{task.text}</p><label>Tarih ve saat<input type="datetime-local" aria-label="Görev tarihi" value={date} onChange={e=>setDate(e.target.value)} max="2099-12-31T23:59"/></label><label>Hatırlatma<select aria-label="Görev hatırlatması" value={offset} onChange={e=>setOffset(e.target.value)}><option value="none">Yok</option><option value="0">Zamanında</option><option value="15">15 dakika önce</option><option value="60">1 saat önce</option><option value="1440">1 gün önce</option>{!['none','0','15','60','1440'].includes(offset)&&<option value={offset}>{offset} dakika önce</option>}</select></label><label>Tekrar<select aria-label="Görev tekrarı" value={recurrence??'none'} onChange={e=>setRecurrence(e.target.value==='none'?null:e.target.value as TaskRepeat)}><option value="none">Tekrarlanmaz</option><option value="daily">Her gün — 24 saatte bir</option><option value="weekly">Her hafta — 7 günde bir</option></select></label>{recurrence&&<small>Tamamladığında aynı görev bir sonraki tarihine geçer. Geciken tekrarlar atlanmaz. Hatırlatma aralığı korunur.</small>}{remindAt!=null&&!task.checked&&<fieldset className="snooze-controls" disabled={busy||!unchanged}><legend>Hatırlatmayı ertele</legend><small>{snoozedUntil?`Ertelendi: ${new Date(snoozedUntil).toLocaleString('tr-TR')}`:'Görev tarihi ve tekrar düzeni değişmez.'}</small><div>{([['10m','10 dakika'],['1h','1 saat'],['tomorrow','Yarın 09.00']] as const).map(([choice,label])=><button key={choice} disabled={snoozeTime(choice)<=Math.max(Date.now(),snoozedUntil??remindAt)} onClick={()=>void snooze(choice)}>{label}</button>)}</div><small>{unchanged?'Seçenekler şu andan itibaren hesaplanır. Çevrimdışıyken bildirim değişikliği eşitlenince uygulanır.':'Ertelemeden önce plan değişikliklerini kaydet.'}</small></fieldset>}<small>Saat dilimi: {Intl.DateTimeFormat().resolvedOptions().timeZone}. Bildirim için bu cihazda izin ver ve planın eşitlenmesini bekle.</small>{error&&<p role="alert">{error}</p>}<div><button disabled={busy} onClick={()=>void save()}>Kaydet</button>{dueAt!=null&&<button disabled={busy} onClick={()=>void save(true)}>Planı kaldır</button>}<button disabled={busy} onClick={()=>dialog.current?.close()}>Vazgeç</button></div></dialog></>;
+}

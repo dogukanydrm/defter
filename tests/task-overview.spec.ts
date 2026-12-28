@@ -1,0 +1,33 @@
+import {test,expect} from '@playwright/test';
+const config={url:'http://127.0.0.1:8011',token:'defter-e2e-only-token'};
+
+test('overview groups active notes, toggles the open editor offline, reopens completed tasks and navigates to the source',async({page,context})=>{
+  await page.goto('/');await page.evaluate(async()=>{const d='/src/db.ts',r='/src/rich-text.ts';const {db,createNote}=await import(d);const {plainText}=await import(r);
+    const doc=(text:string,checked=false)=>({type:'doc',content:[{type:'paragraph',content:[{type:'text',text:'Açıklama'}]},{type:'taskList',content:[{type:'taskItem',attrs:{checked},content:[{type:'paragraph',content:[{type:'text',text}]}]},{type:'taskItem',attrs:{checked:false},content:[{type:'paragraph'}]}]}]});
+    for(const [title,text,checked,deletedAt] of [['Ders planı','Ödevi bitir',false,null],['Ev işleri','Alışveriş',true,null],['Silinen not','Görünmemeli',false,Date.now()]] as const){const richText=doc(text,checked);await createNote(db,{title,body:plainText(richText),richText,deletedAt});}});
+  await page.getByRole('button',{name:/^Yapılacaklar 1$/}).click();await expect(page.locator('h1')).toHaveText('Yapılacaklar');await expect(page.locator('.task-row')).toHaveCount(1);await expect(page.getByRole('checkbox',{name:'Ödevi bitir — Ders planı',exact:true})).not.toBeChecked();
+  await page.getByRole('button',{name:'Ödevi bitir görevini notta aç',exact:true}).click();await expect(page.getByLabel('Not başlığı',{exact:true})).toHaveValue('Ders planı');await expect(page.getByLabel('Yazı biçimi',{exact:true})).toHaveValue('tasks');await context.setOffline(true);
+  // The controlled checkbox commits asynchronously, then leaves the current filter.
+  await page.getByRole('checkbox',{name:'Ödevi bitir — Ders planı',exact:true}).click();await expect(page.locator('.task-row')).toHaveCount(0);await expect(page.getByRole('checkbox',{name:'Görev: Ödevi bitir',exact:true})).toBeChecked();
+  await page.getByRole('button',{name:'Tamamlanan',exact:true}).click();await expect(page.locator('.task-row')).toHaveCount(2);await page.getByRole('checkbox',{name:'Ödevi bitir — Ders planı',exact:true}).click();await expect(page.locator('.task-row')).toHaveCount(1);await expect(page.getByRole('checkbox',{name:'Görev: Ödevi bitir',exact:true})).not.toBeChecked();
+  await page.getByRole('button',{name:'Tümü',exact:true}).click();await page.getByLabel('Görevlerde ara',{exact:true}).fill('alisveris');await expect(page.locator('.task-row')).toHaveCount(1);await expect(page.locator('.task-row mark')).toHaveText('Alışveriş');
+});
+
+test('atomic task change rejects shifted paths and deleted notes, preserves unrelated content and survives retry/sync',async({browser})=>{
+  const a=await browser.newContext(),b=await browser.newContext();try{const A=await a.newPage(),B=await b.newPage();await A.goto('/');await B.goto('/');
+    const result=await A.evaluate(async config=>{const d='/src/db.ts',t='/src/tasks.ts',s='/src/sync.ts';const {db,createNote,patchNote}=await import(d);const {collectTasks,setTaskChecked}=await import(t);const {syncOnce}=await import(s);
+      const richText={type:'doc',content:[{type:'paragraph',content:[{type:'text',text:'Korunacak açıklama'}]},{type:'taskList',content:[{type:'taskItem',attrs:{checked:false},content:[{type:'paragraph',content:[{type:'text',text:'Aynı görev'}]}]},{type:'taskItem',attrs:{checked:false},content:[{type:'paragraph',content:[{type:'text',text:'Aynı görev'}]}]}]}]};
+      const note=await createNote(db,{title:'Overview sync',body:'Korunacak açıklama\nAynı görev\nAynı görev',richText,tags:['koru'],pinned:true});const old=collectTasks([note]);
+      const shifted=structuredClone(richText);shifted.content.unshift({type:'paragraph',content:[{type:'text',text:'Yeni bölüm'}]});await patchNote(note.id,{richText:shifted,body:'Yeni bölüm\nKorunacak açıklama\nAynı görev\nAynı görev'});
+      let stale=false;try{await setTaskChecked(old[1],true);}catch{stale=true;}const current=await db.notes.get(note.id);await setTaskChecked(collectTasks([current])[1],true);const changed=await db.notes.get(note.id);await setTaskChecked(collectTasks([changed])[1],true);const noOp=await db.notes.get(note.id);
+      await syncOnce(config);return {id:note.id,stale,changed,noOpRevision:noOp.localRevision};},config);
+    expect(result.stale).toBe(true);expect(result.changed.tags).toEqual(['koru']);expect(result.changed.pinned).toBe(true);expect(result.changed.body).toContain('Yeni bölüm\nKorunacak açıklama');expect(result.noOpRevision).toBe(result.changed.localRevision);
+    await B.evaluate(async config=>{const s='/src/sync.ts';await (await import(s)).syncOnce(config);},config);await B.getByRole('button',{name:/^Yapılacaklar/}).click();await B.getByLabel('Görevlerde ara',{exact:true}).fill('Overview sync');await expect(B.locator('.task-row')).toHaveCount(1);await B.getByRole('button',{name:'Tamamlanan',exact:true}).click();await expect(B.locator('.task-row')).toHaveCount(1);
+    const removed=await A.evaluate(async id=>{const d='/src/db.ts',t='/src/tasks.ts';const {db,patchNote}=await import(d);const {collectTasks,setTaskChecked}=await import(t);const task=collectTasks([await db.notes.get(id)])[0];await patchNote(id,{deletedAt:Date.now()});let rejected=false;try{await setTaskChecked(task,true);}catch{rejected=true;}return {rejected,deleted:(await db.notes.get(id)).deletedAt};},result.id);expect(removed.rejected).toBe(true);expect(removed.deleted).toBeTruthy();
+  }finally{await a.close();await b.close();}
+});
+
+test('mobile task list opens its note and returns without overflow',async({page})=>{
+  await page.setViewportSize({width:390,height:844});await page.goto('/');await page.getByRole('button',{name:/İlk notunu yaz/}).click();await page.getByLabel('Not başlığı',{exact:true}).fill('Mobil görevler');const field=page.getByLabel('Not içeriği',{exact:true});await field.pressSequentially('/todo');await field.press('Enter');await field.pressSequentially('Kitap oku');
+  await page.getByRole('button',{name:'Not listesine dön',exact:true}).click();await page.getByRole('button',{name:'Menüyü aç',exact:true}).click();await page.getByRole('button',{name:/^Yapılacaklar 1$/}).click();await page.getByRole('button',{name:'Kitap oku görevini notta aç',exact:true}).click();await expect(page.getByLabel('Not başlığı',{exact:true})).toHaveValue('Mobil görevler');await page.getByRole('button',{name:'Not listesine dön',exact:true}).click();await expect(page.locator('h1')).toHaveText('Yapılacaklar');expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+});

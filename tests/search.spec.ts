@@ -1,0 +1,32 @@
+import {test,expect} from '@playwright/test';
+test.beforeEach(async({page})=>{await page.addInitScript(()=>{if(!localStorage.getItem('defter-sidebar-sections'))localStorage.setItem('defter-sidebar-sections',JSON.stringify({version:2,inbox:true,tags:true,pinned:true,tasks:true}));});});
+
+test('literal Turkish search highlights context and combines folder/tag filters without restoring trash',async({page})=>{
+  await page.goto('/');const ids=await page.evaluate(async()=>{const p='/src/db.ts';const {db,createFolder,createNote}=await import(p);const f=await createFolder('Dersler');
+    await createNote(db,{title:'İSTANBUL planı',body:'Giriş cümlesi. '.repeat(60)+'İstanbul ulaşımı ve <script> metni.',folderId:f.id,tags:['okul']});
+    await createNote(db,{title:'Başka çalışma',body:'İstanbul ikinci sonuç',tags:['okul']});
+    await createNote(db,{title:'Üçüncü çalışma',body:'İstanbul üçüncü sonuç',folderId:f.id,tags:['kişisel']});
+    await createNote(db,{title:'Silinen çalışma',body:'İstanbul silinen sonuç',deletedAt:Date.now(),folderId:f.id,tags:['okul']});return {folder:f.id};});
+  await page.getByLabel('Notlarda ara',{exact:true}).fill('istanbul');await expect(page.locator('.note-card')).toHaveCount(3);
+  const card=page.locator('.note-card').filter({hasText:'İSTANBUL planı'});await expect(card.locator('strong mark')).toHaveText('İSTANBUL');await expect(card.locator('p mark')).toHaveText('İstanbul');await expect(card.locator('p')).toContainText('…');await page.evaluate(()=>document.documentElement.dataset.mode='dark');await expect(card.locator('strong mark')).toHaveCSS('background-color','rgb(100, 83, 31)');
+  await page.getByRole('button',{name:'Filtreler',exact:true}).click();await page.getByLabel('Arama klasörü',{exact:true}).selectOption(ids.folder);await page.getByLabel('Arama etiketi',{exact:true}).selectOption('okul');await expect(page.locator('.note-card')).toHaveCount(1);
+  await page.getByRole('button',{name:'Filtreleri temizle',exact:true}).click();await expect(page.locator('.note-card')).toHaveCount(3);await page.getByLabel('Notlarda ara',{exact:true}).fill('<script>');await expect(page.locator('.note-card mark')).toHaveText('<script>');await expect(page.locator('.note-card script')).toHaveCount(0);
+  await page.getByLabel('Notlarda ara',{exact:true}).fill('istanbul');await page.getByRole('button',{name:/^Çöp kutusu/}).click();await expect(page.locator('.note-card')).toHaveCount(1);await expect(page.locator('.note-card')).toContainText('Silinen çalışma');
+});
+
+test('in-note find crosses formatting, navigates and updates without writing decorations to local data',async({page})=>{
+  await page.goto('/');const id=await page.evaluate(async()=>{const p='/src/db.ts';const {db,createNote}=await import(p);return (await createNote(db,{title:'Arama denemesi',body:'İstanbul İstanbul\nistanbul',richText:{type:'doc',content:[{type:'paragraph',content:[{type:'text',text:'İstan',marks:[{type:'bold'}]},{type:'text',text:'bul İstanbul'}]},{type:'codeBlock',attrs:{language:null},content:[{type:'text',text:'istanbul'}]}]}})).id;});
+  await page.locator('.note-card').filter({hasText:'Arama denemesi'}).click();const tool=await page.locator('.format-toolbar').boundingBox(),button=await page.getByRole('button',{name:'Not içinde ara',exact:true}).boundingBox();expect(button!.y).toBeLessThan(tool!.y+tool!.height);expect(button!.width).toBeLessThanOrEqual(44);const field=page.getByLabel('Not içeriği',{exact:true});await field.click();await field.press('ControlOrMeta+f');const input=page.getByLabel('Not metninde ara',{exact:true});await expect(input).toBeFocused();expect((await page.locator('.find-expanded').boundingBox())!.width).toBeLessThanOrEqual(360);await page.screenshot({path:'test-results/find-compact-desktop.png'});
+  const before=await page.evaluate(async id=>{const p='/src/db.ts';const {db}=await import(p);return JSON.stringify({note:await db.notes.get(id),queue:await db.outbox.toArray()});},id);
+  await input.fill('istanbul');await expect(page.getByLabel('Not içi eşleşmeler',{exact:true})).toHaveText('1 / 3');await expect(page.locator('.tiptap strong .find-hit')).toHaveText('İstan');
+  await input.press('Enter');await expect(page.getByLabel('Not içi eşleşmeler',{exact:true})).toHaveText('2 / 3');await page.getByRole('button',{name:'Sonraki eşleşme',exact:true}).click();await expect(page.locator('.tiptap pre .find-hit-active')).toHaveText('istanbul');await input.press('Shift+Enter');await expect(page.getByLabel('Not içi eşleşmeler',{exact:true})).toHaveText('2 / 3');
+  const after=await page.evaluate(async id=>{const p='/src/db.ts';const {db}=await import(p);return JSON.stringify({note:await db.notes.get(id),queue:await db.outbox.toArray()});},id);expect(after).toBe(before);
+  await input.fill('olmayan');await expect(page.getByLabel('Not içi eşleşmeler',{exact:true})).toHaveText('0 / 0');await expect(page.getByRole('button',{name:'Sonraki eşleşme',exact:true})).toBeDisabled();await input.press('Escape');await expect(input).toHaveCount(0);await expect(page.locator('.find-hit')).toHaveCount(0);
+});
+
+test('mobile offline find from results, readonly trash and Unicode offsets remain safe',async({page,context})=>{
+  await page.setViewportSize({width:390,height:844});await page.goto('/');await page.evaluate(async()=>{const p='/src/db.ts';const {db,createNote}=await import(p);await createNote(db,{title:'Mobil arama',body:'😀 IĞDIR ve İstanbul; 1+1 [x].'});});
+  await page.getByLabel('Notlarda ara',{exact:true}).fill('igdir');await page.locator('.note-card').click();await expect(page.getByLabel('Not metninde ara',{exact:true})).toHaveValue('igdir');await expect(page.locator('.find-hit-active')).toHaveText('IĞDIR');await context.setOffline(true);
+  await page.getByLabel('Not metninde ara',{exact:true}).fill('1+1');await expect(page.locator('.find-hit-active')).toHaveText('1+1');expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);await page.screenshot({path:'test-results/find-compact-mobile.png'});
+  await page.getByRole('button',{name:'Notu sil',exact:true}).click();await page.getByRole('button',{name:'Çöp kutusuna taşı',exact:true}).click();await expect(page.getByLabel('Not içeriği',{exact:true})).toHaveAttribute('aria-readonly','true');await page.getByLabel('Not metninde ara',{exact:true}).fill('[x]');await expect(page.locator('.find-hit-active')).toHaveText('[x]');
+});

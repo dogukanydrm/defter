@@ -1,0 +1,9 @@
+import {useState} from 'react';
+import {localDate} from './TaskSchedule';
+import {taskSchedule,type TaskEntry} from './tasks';
+export default function TaskCalendar({tasks,onSelect}:{tasks:TaskEntry[];onSelect:(date:string)=>void}){
+ const [month,setMonth]=useState(()=>{const d=new Date();return new Date(d.getFullYear(),d.getMonth(),1);}),[selected,setSelected]=useState(()=>localDate(Date.now()));
+ const days=new Date(month.getFullYear(),month.getMonth()+1,0).getDate(),offset=(month.getDay()+6)%7;
+ const counts=new Map<string,number>();for(const task of tasks){const due=taskSchedule(task).dueAt;if(due&&!task.checked){const key=localDate(due);counts.set(key,(counts.get(key)??0)+1);}}
+ return <section className="task-calendar" aria-label="Görev takvimi"><header><button aria-label="Önceki ay" onClick={()=>setMonth(new Date(month.getFullYear(),month.getMonth()-1,1))}>←</button><strong>{month.toLocaleDateString('tr-TR',{month:'long',year:'numeric'})}</strong><button aria-label="Sonraki ay" onClick={()=>setMonth(new Date(month.getFullYear(),month.getMonth()+1,1))}>→</button></header><button onClick={()=>{const now=Date.now();setMonth(new Date(new Date(now).getFullYear(),new Date(now).getMonth(),1));setSelected(localDate(now));onSelect(localDate(now));}}>Bugün</button><div className="calendar-grid">{['Pt','Sa','Ça','Pe','Cu','Ct','Pa'].map(d=><span key={d}>{d}</span>)}{Array.from({length:offset},(_,i)=><span key={'empty'+i}/>)}{Array.from({length:days},(_,i)=>{const day=localDate(new Date(month.getFullYear(),month.getMonth(),i+1).getTime()),count=counts.get(day)??0;return <button key={day} aria-label={`${day}, ${count} açık görev`} aria-pressed={day===selected} onClick={()=>{setSelected(day);onSelect(day);}}>{i+1}{count>0&&<small>{count}</small>}</button>;})}</div></section>;
+}

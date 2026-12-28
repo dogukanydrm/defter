@@ -1,0 +1,10 @@
+import React from 'react';
+import ReactDOM from 'react-dom/client';
+const App=React.lazy(()=>import('./App'));
+import AccessGate from './AccessGate';
+import './style.css';
+import './theme.css';
+import './appearance';
+import './pwa';
+const app=<React.Suspense fallback={<main className="access-gate" role="status">Notların açılıyor…</main>}><App/></React.Suspense>;
+ReactDOM.createRoot(document.getElementById('root')!).render(<React.StrictMode>{import.meta.env.PROD?<AccessGate>{app}</AccessGate>:app}</React.StrictMode>);
